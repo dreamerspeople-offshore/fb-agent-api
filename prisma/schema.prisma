@@ -1,0 +1,188 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  email     String   @unique
+  password  String
+  apiKey    String?  @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  pages     Page[]
+}
+
+model Page {
+  id             String          @id @default(auto()) @map("_id") @db.ObjectId
+  fbPageId       String          @unique
+  name           String
+  accessToken    String
+  category       String?
+  userId         String          @db.ObjectId
+  user           User            @relation(fields: [userId], references: [id])
+  posts          Post[]
+  insights       Insight[]
+  agentConfig    AgentConfig?
+  conversations  Conversation[]
+  knowledgeBases KnowledgeBase[]
+  rules          Rule[]
+  auditLogs      AuditLog[]
+  settings       Json?           // Store agent preferences, brand voice, etc.
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+}
+
+model Post {
+  id          String     @id @default(auto()) @map("_id") @db.ObjectId
+  pageId      String     @db.ObjectId
+  page        Page       @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  fbPostId    String?    @unique
+  caption     String
+  mediaUrls   String[]
+  status      PostStatus @default(PENDING)
+  scheduledAt DateTime?
+  publishedAt DateTime?
+  analytics   Json?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+}
+
+enum PostStatus {
+  PENDING
+  APPROVED
+  SCHEDULED
+  PUBLISHED
+  FAILED
+}
+
+model Insight {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  pageId    String   @db.ObjectId
+  page      Page     @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  metric    String
+  value     Json
+  period    String   // day, week, month
+  date      DateTime
+  createdAt DateTime @default(now())
+}
+
+model Interaction {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  fbPageId   String
+  type       String   // COMMENT, MESSAGE
+  fbId       String   @unique
+  content    String
+  senderId   String
+  senderName String?
+  sentiment  String?
+  aiResponse String?
+  status     String   // UNREAD, REPLIED, IGNORED, FLAGGED
+  createdAt  DateTime @default(now())
+}
+
+model AgentConfig {
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  pageId        String   @unique @db.ObjectId
+  page          Page     @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  brandVoice    String   @default("Helpful, professional, and friendly customer assistant.")
+  modelName     String   @default("gpt-4-turbo-preview")
+  temperature   Float    @default(0.7)
+  enabledAgents String[] // e.g., ["Researcher", "Creator", "Critic", "Moderator", "Analyst", "Scheduler"]
+  humanApproval Boolean  @default(true)
+  rulesEnabled  Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model Conversation {
+  id            String             @id @default(auto()) @map("_id") @db.ObjectId
+  pageId        String             @db.ObjectId
+  page          Page               @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  fbThreadId    String             @unique // Messenger thread ID or parent comment ID
+  senderId      String             // User's PSID (Page-Scoped ID) or comment author ID
+  senderName    String?
+  type          ConversationType   @default(MESSENGER)
+  status        ConversationStatus @default(ACTIVE)
+  lastMessageAt DateTime           @default(now())
+  messages      Message[]
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+}
+
+enum ConversationType {
+  MESSENGER
+  COMMENT
+}
+
+enum ConversationStatus {
+  ACTIVE
+  ESCALATED
+  RESOLVED
+}
+
+model Message {
+  id             String       @id @default(auto()) @map("_id") @db.ObjectId
+  conversationId String       @db.ObjectId
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       String       // Page ID or customer ID
+  senderName     String?
+  content        String
+  role           String       // "user", "assistant", "system"
+  fbMessageId    String?      @unique
+  createdAt      DateTime     @default(now())
+}
+
+model KnowledgeBase {
+  id          String     @id @default(auto()) @map("_id") @db.ObjectId
+  pageId      String     @db.ObjectId
+  page        Page       @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  documents   Document[]
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+}
+
+model Document {
+  id              String        @id @default(auto()) @map("_id") @db.ObjectId
+  knowledgeBaseId String        @db.ObjectId
+  knowledgeBase   KnowledgeBase @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
+  content         String
+  embedding       Float[]
+  metadata        Json?
+  createdAt       DateTime      @default(now())
+}
+
+model Rule {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  pageId    String   @db.ObjectId
+  page      Page     @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  trigger   String   // Keyword or phrase
+  type      RuleType @default(AUTO_REPLY)
+  response  String?  // Response template
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+enum RuleType {
+  AUTO_REPLY
+  FLAG
+  ESCALATE
+  IGNORE
+}
+
+model AuditLog {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  pageId    String   @db.ObjectId
+  page      Page     @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  agentName String   // Supervisor, Researcher, Creator, Critic, Moderator, Analyst, Scheduler, System
+  action    String   // e.g., "REPLY_SENT", "POST_SCHEDULED", "ESCALATION"
+  details   String   // Detailed text or stringified JSON context
+  createdAt DateTime @default(now())
+}
